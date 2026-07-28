@@ -1,0 +1,854 @@
+import React, { useState, useEffect } from "react";
+import {
+  GraduationCap,
+  User,
+  Shield,
+  Plus,
+  Trash2,
+  ArrowRight,
+  RotateCcw,
+  ClipboardList,
+  Check,
+  Lock,
+  LogOut,
+} from "lucide-react";
+
+const LETTERS = ["A", "B", "C", "D", "E", "F"];
+const ADMIN_KEY = "quiz-admin-passcode";
+const TEACHERS_KEY = "quiz-teachers";
+const RESULTS_KEY = "quiz-results";
+const DEFAULT_ADMIN_PASSCODE = "changeme123";
+
+function uid(prefix = "id") {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function sampleQuestions() {
+  return [
+    {
+      id: uid("q"),
+      text: "What is the chemical symbol for water?",
+      options: ["O2", "H2O", "CO2", "NaCl"],
+      correctIndex: 1,
+    },
+    {
+      id: uid("q"),
+      text: "What is 7 x 8?",
+      options: ["54", "56", "64", "48"],
+      correctIndex: 1,
+    },
+  ];
+}
+
+function Bubble({ letter, filled, onClick, disabled, correctness }) {
+  let borderColor = "#9CA3AF";
+  let bg = "transparent";
+  let textColor = "#4B5563";
+  if (filled) {
+    borderColor = "#2B4C7E";
+    bg = "#2B4C7E";
+    textColor = "#F7F5EF";
+  }
+  if (correctness === "correct") {
+    borderColor = "#2F6B4F";
+    bg = "#2F6B4F";
+    textColor = "#F7F5EF";
+  } else if (correctness === "incorrect") {
+    borderColor = "#B3432B";
+    bg = "#B3432B";
+    textColor = "#F7F5EF";
+  } else if (correctness === "missed") {
+    borderColor = "#2F6B4F";
+    bg = "transparent";
+    textColor = "#2F6B4F";
+  }
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={filled}
+      style={{
+        width: 34,
+        height: 34,
+        borderRadius: "50%",
+        border: `2px solid ${borderColor}`,
+        background: bg,
+        color: textColor,
+        fontFamily: "'IBM Plex Mono', monospace",
+        fontWeight: 600,
+        fontSize: 14,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: disabled ? "default" : "pointer",
+        transition: "all 0.15s ease",
+        flexShrink: 0,
+      }}
+    >
+      {letter}
+    </button>
+  );
+}
+
+const card = {
+  background: "#F7F5EF",
+  border: "1.5px solid #D8D4C8",
+  borderRadius: 10,
+  padding: "18px 20px",
+};
+
+const textInput = {
+  width: "100%",
+  padding: "11px 13px",
+  fontSize: 15,
+  border: "2px solid #2A2A28",
+  borderRadius: 8,
+  background: "#F7F5EF",
+  fontFamily: "'Inter', sans-serif",
+  boxSizing: "border-box",
+};
+
+const primaryBtn = {
+  padding: "13px 20px",
+  background: "#2B4C7E",
+  color: "#F7F5EF",
+  border: "none",
+  borderRadius: 8,
+  fontSize: 15,
+  fontWeight: 700,
+  fontFamily: "'IBM Plex Mono', monospace",
+  cursor: "pointer",
+};
+
+const ghostBtn = {
+  padding: "10px 16px",
+  background: "transparent",
+  border: "2px solid #2A2A28",
+  borderRadius: 8,
+  fontFamily: "'IBM Plex Mono', monospace",
+  fontWeight: 600,
+  fontSize: 13,
+  cursor: "pointer",
+  color: "#2A2A28",
+};
+
+export default function ClassroomQuiz() {
+  const [view, setView] = useState("landing");
+  const [loaded, setLoaded] = useState(false);
+  const [teachers, setTeachers] = useState([]);
+  const [adminPasscode, setAdminPasscode] = useState(DEFAULT_ADMIN_PASSCODE);
+  const [results, setResults] = useState([]);
+
+  const [currentTeacherId, setCurrentTeacherId] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [loginError, setLoginError] = useState("");
+
+  const [loginName, setLoginName] = useState("");
+  const [loginPass, setLoginPass] = useState("");
+
+  const [newTeacherName, setNewTeacherName] = useState("");
+  const [newTeacherPass, setNewTeacherPass] = useState("");
+  const [newAdminPass, setNewAdminPass] = useState("");
+
+  const [selectedTeacherId, setSelectedTeacherId] = useState(null);
+  const [studentName, setStudentName] = useState("");
+  const [answers, setAnswers] = useState({});
+  const [submitted, setSubmitted] = useState(false);
+  const [score, setScore] = useState(0);
+  const [saveError, setSaveError] = useState(false);
+
+  const [editingQuestions, setEditingQuestions] = useState(null);
+  const [savingQuestions, setSavingQuestions] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const t = await window.storage.get(TEACHERS_KEY, true);
+        if (t && t.value) setTeachers(JSON.parse(t.value));
+      } catch (e) {}
+      try {
+        const a = await window.storage.get(ADMIN_KEY, true);
+        if (a && a.value) {
+          setAdminPasscode(a.value);
+        } else {
+          await window.storage.set(ADMIN_KEY, DEFAULT_ADMIN_PASSCODE, true);
+        }
+      } catch (e) {}
+      setLoaded(true);
+    })();
+  }, []);
+
+  async function persistTeachers(next) {
+    setTeachers(next);
+    try {
+      await window.storage.set(TEACHERS_KEY, JSON.stringify(next), true);
+    } catch (e) {}
+  }
+
+  async function loadResults() {
+    try {
+      const r = await window.storage.get(RESULTS_KEY, true);
+      setResults(r && r.value ? JSON.parse(r.value) : []);
+    } catch (e) {
+      setResults([]);
+    }
+  }
+
+  function goLanding() {
+    setView("landing");
+    setLoginName("");
+    setLoginPass("");
+    setLoginError("");
+    setCurrentTeacherId(null);
+    setIsAdmin(false);
+    setSelectedTeacherId(null);
+    setStudentName("");
+    setAnswers({});
+    setSubmitted(false);
+    setSaveError(false);
+    setEditingQuestions(null);
+  }
+
+  function attemptTeacherLogin() {
+    const t = teachers.find(
+      (tt) => tt.name.toLowerCase() === loginName.trim().toLowerCase() && tt.passcode === loginPass
+    );
+    if (!t) {
+      setLoginError("Name or passcode didn't match. Check with your admin.");
+      return;
+    }
+    setCurrentTeacherId(t.id);
+    setEditingQuestions(JSON.parse(JSON.stringify(t.questions || [])));
+    setLoginError("");
+    loadResults();
+    setView("teacher-dash");
+  }
+
+  function attemptAdminLogin() {
+    if (loginPass !== adminPasscode) {
+      setLoginError("Incorrect admin passcode.");
+      return;
+    }
+    setIsAdmin(true);
+    setLoginError("");
+    loadResults();
+    setView("admin-dash");
+  }
+
+  async function addTeacher() {
+    const name = newTeacherName.trim();
+    if (!name || !newTeacherPass.trim()) return;
+    if (teachers.some((t) => t.name.toLowerCase() === name.toLowerCase())) {
+      alert("A teacher with that name already exists.");
+      return;
+    }
+    const next = [
+      ...teachers,
+      { id: uid("t"), name, passcode: newTeacherPass.trim(), questions: sampleQuestions() },
+    ];
+    await persistTeachers(next);
+    setNewTeacherName("");
+    setNewTeacherPass("");
+  }
+
+  async function removeTeacher(id) {
+    if (!confirm("Remove this teacher and their questions?")) return;
+    const next = teachers.filter((t) => t.id !== id);
+    await persistTeachers(next);
+  }
+
+  async function updateAdminPasscode() {
+    if (!newAdminPass.trim()) return;
+    setAdminPasscode(newAdminPass.trim());
+    try {
+      await window.storage.set(ADMIN_KEY, newAdminPass.trim(), true);
+    } catch (e) {}
+    setNewAdminPass("");
+    alert("Admin passcode updated.");
+  }
+
+  function updateQuestionText(idx, text) {
+    setEditingQuestions((prev) => {
+      const next = [...prev];
+      next[idx] = { ...next[idx], text };
+      return next;
+    });
+  }
+  function updateOptionText(qIdx, optIdx, text) {
+    setEditingQuestions((prev) => {
+      const next = [...prev];
+      const opts = [...next[qIdx].options];
+      opts[optIdx] = text;
+      next[qIdx] = { ...next[qIdx], options: opts };
+      return next;
+    });
+  }
+  function setCorrectIndex(qIdx, optIdx) {
+    setEditingQuestions((prev) => {
+      const next = [...prev];
+      next[qIdx] = { ...next[qIdx], correctIndex: optIdx };
+      return next;
+    });
+  }
+  function addQuestion() {
+    setEditingQuestions((prev) => [
+      ...prev,
+      { id: uid("q"), text: "", options: ["", "", "", ""], correctIndex: 0 },
+    ]);
+  }
+  function removeQuestion(idx) {
+    setEditingQuestions((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  async function saveOwnQuestions() {
+    setSavingQuestions(true);
+    const cleaned = editingQuestions.filter((q) => q.text.trim() !== "");
+    const next = teachers.map((t) => (t.id === currentTeacherId ? { ...t, questions: cleaned } : t));
+    await persistTeachers(next);
+    setSavingQuestions(false);
+  }
+
+  function selectAnswer(qId, optionIndex) {
+    if (submitted) return;
+    setAnswers((prev) => ({ ...prev, [qId]: optionIndex }));
+  }
+
+  const activeQuizQuestions =
+    (teachers.find((t) => t.id === selectedTeacherId) || {}).questions || [];
+
+  async function handleSubmit() {
+    let s = 0;
+    activeQuizQuestions.forEach((q) => {
+      if (answers[q.id] === q.correctIndex) s += 1;
+    });
+    setScore(s);
+    setSubmitted(true);
+
+    const teacher = teachers.find((t) => t.id === selectedTeacherId);
+    const result = {
+      id: uid("res"),
+      teacherId: selectedTeacherId,
+      teacherName: teacher ? teacher.name : "Unknown",
+      studentName: studentName.trim() || "Unnamed",
+      score: s,
+      total: activeQuizQuestions.length,
+      timestamp: new Date().toISOString(),
+    };
+
+    try {
+      const r = await window.storage.get(RESULTS_KEY, true).catch(() => null);
+      const existing = r && r.value ? JSON.parse(r.value) : [];
+      const updated = [...existing, result];
+      const saved = await window.storage.set(RESULTS_KEY, JSON.stringify(updated), true);
+      if (!saved) setSaveError(true);
+    } catch (e) {
+      setSaveError(true);
+    }
+  }
+
+  function resetQuiz() {
+    setStudentName("");
+    setAnswers({});
+    setSubmitted(false);
+    setScore(0);
+    setSaveError(false);
+    setSelectedTeacherId(null);
+  }
+
+  const paperStyle = {
+    minHeight: "100vh",
+    background: "#EDEAE1",
+    backgroundImage:
+      "repeating-linear-gradient(0deg, transparent, transparent 27px, rgba(43,76,126,0.06) 28px)",
+    fontFamily: "'Inter', -apple-system, sans-serif",
+    color: "#2A2A28",
+    padding: "0 0 60px 0",
+  };
+
+  const headerStyle = {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "20px 28px",
+    borderBottom: "2px solid #2A2A28",
+    background: "#F7F5EF",
+  };
+
+  if (!loaded) {
+    return (
+      <div style={{ ...paperStyle, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div style={{ fontFamily: "'IBM Plex Mono', monospace", color: "#6B6B63" }}>Loading…</div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={paperStyle}>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      />
+      <div
+        style={{
+          background: "#2A2A28",
+          color: "#F7F5EF",
+          textAlign: "center",
+          padding: "14px 20px 12px",
+        }}
+      >
+        <div
+          style={{
+            fontFamily: "'IBM Plex Mono', monospace",
+            fontWeight: 700,
+            fontSize: 15,
+            letterSpacing: 2,
+            textTransform: "uppercase",
+          }}
+        >
+          Hagios International School
+        </div>
+        <div
+          style={{
+            fontFamily: "'IBM Plex Mono', monospace",
+            fontSize: 11,
+            letterSpacing: 3,
+            color: "#B7B2A2",
+            marginTop: 2,
+            textTransform: "uppercase",
+          }}
+        >
+          Abakiliki
+        </div>
+      </div>
+      <div style={headerStyle}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              background: "#2B4C7E",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              transform: "rotate(-3deg)",
+            }}
+          >
+            <ClipboardList size={20} color="#F7F5EF" />
+          </div>
+          <div>
+            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, fontSize: 17, letterSpacing: -0.3 }}>
+              Answer Sheet
+            </div>
+            <div style={{ fontSize: 11.5, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace" }}>
+              CLASSROOM OBJECTIVE QUIZ
+            </div>
+          </div>
+        </div>
+        {view !== "landing" && (
+          <button onClick={goLanding} style={{ ...ghostBtn, display: "flex", alignItems: "center", gap: 6 }}>
+            <LogOut size={14} /> Exit
+          </button>
+        )}
+      </div>
+
+      {view === "landing" && (
+        <div style={{ maxWidth: 560, margin: "70px auto 0", padding: "0 24px", display: "flex", flexDirection: "column", gap: 16 }}>
+          <h1 style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 26, fontWeight: 700, margin: "0 0 4px 0", letterSpacing: -0.5 }}>
+            Who's filling this in?
+          </h1>
+          <p style={{ color: "#6B6B63", margin: "0 0 12px 0", fontSize: 15 }}>
+            Students pick their class's quiz below. Teachers and admin sign in to manage things.
+          </p>
+
+          <button
+            onClick={() => setView("student-pick")}
+            style={{ display: "flex", alignItems: "center", gap: 14, padding: "20px 22px", ...card, cursor: "pointer", textAlign: "left" }}
+          >
+            <User size={26} color="#2B4C7E" />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 16 }}>I'm a student</div>
+              <div style={{ fontSize: 13, color: "#8A8A80" }}>Take a quiz</div>
+            </div>
+            <ArrowRight size={18} style={{ marginLeft: "auto" }} color="#8A8A80" />
+          </button>
+
+          <button
+            onClick={() => {
+              setView("teacher-login");
+              setLoginName("");
+              setLoginPass("");
+              setLoginError("");
+            }}
+            style={{ display: "flex", alignItems: "center", gap: 14, padding: "20px 22px", ...card, cursor: "pointer", textAlign: "left" }}
+          >
+            <GraduationCap size={26} color="#B3432B" />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 16 }}>I'm a teacher</div>
+              <div style={{ fontSize: 13, color: "#8A8A80" }}>Sign in to manage your questions</div>
+            </div>
+            <ArrowRight size={18} style={{ marginLeft: "auto" }} color="#8A8A80" />
+          </button>
+
+          <button
+            onClick={() => {
+              setView("admin-login");
+              setLoginPass("");
+              setLoginError("");
+            }}
+            style={{ display: "flex", alignItems: "center", gap: 14, padding: "20px 22px", ...card, cursor: "pointer", textAlign: "left" }}
+          >
+            <Shield size={26} color="#6B6B63" />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 16 }}>I'm the admin</div>
+              <div style={{ fontSize: 13, color: "#8A8A80" }}>Create teacher accounts</div>
+            </div>
+            <ArrowRight size={18} style={{ marginLeft: "auto" }} color="#8A8A80" />
+          </button>
+
+          <div style={{ marginTop: 6, fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace", lineHeight: 1.6 }}>
+            Default admin passcode: {DEFAULT_ADMIN_PASSCODE} — sign in as admin and change it right away.
+          </div>
+        </div>
+      )}
+
+      {view === "teacher-login" && (
+        <div style={{ maxWidth: 420, margin: "80px auto 0", padding: "0 24px" }}>
+          <h2 style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 20, marginBottom: 20 }}>Teacher sign in</h2>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div>
+              <label style={{ display: "block", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace", marginBottom: 5 }}>
+                NAME
+              </label>
+              <input value={loginName} onChange={(e) => setLoginName(e.target.value)} style={textInput} placeholder="Your name" />
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace", marginBottom: 5 }}>
+                PASSCODE
+              </label>
+              <input
+                type="password"
+                value={loginPass}
+                onChange={(e) => setLoginPass(e.target.value)}
+                style={textInput}
+                placeholder="Passcode from your admin"
+                onKeyDown={(e) => e.key === "Enter" && attemptTeacherLogin()}
+              />
+            </div>
+            {loginError && <div style={{ color: "#B3432B", fontSize: 13 }}>{loginError}</div>}
+            <button onClick={attemptTeacherLogin} style={{ ...primaryBtn, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              <Lock size={15} /> Sign in
+            </button>
+            <p style={{ fontSize: 12.5, color: "#8A8A80" }}>Don't have an account? Ask your admin to create one for you.</p>
+          </div>
+        </div>
+      )}
+
+      {view === "admin-login" && (
+        <div style={{ maxWidth: 420, margin: "80px auto 0", padding: "0 24px" }}>
+          <h2 style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 20, marginBottom: 20 }}>Admin sign in</h2>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div>
+              <label style={{ display: "block", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace", marginBottom: 5 }}>
+                PASSCODE
+              </label>
+              <input
+                type="password"
+                value={loginPass}
+                onChange={(e) => setLoginPass(e.target.value)}
+                style={textInput}
+                placeholder="Admin passcode"
+                onKeyDown={(e) => e.key === "Enter" && attemptAdminLogin()}
+              />
+            </div>
+            {loginError && <div style={{ color: "#B3432B", fontSize: 13 }}>{loginError}</div>}
+            <button onClick={attemptAdminLogin} style={{ ...primaryBtn, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              <Lock size={15} /> Sign in
+            </button>
+          </div>
+        </div>
+      )}
+
+      {view === "student-pick" && (
+        <div style={{ maxWidth: 560, margin: "60px auto 0", padding: "0 24px" }}>
+          <h2 style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 20, marginBottom: 4 }}>Choose a quiz</h2>
+          <p style={{ color: "#8A8A80", fontSize: 14, marginBottom: 20 }}>Pick your teacher's quiz to begin.</p>
+          {teachers.length === 0 && (
+            <div style={{ ...card, color: "#8A8A80" }}>No quizzes have been set up yet — check back after your teacher adds questions.</div>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {teachers.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => {
+                  setSelectedTeacherId(t.id);
+                  setView("student-quiz");
+                }}
+                disabled={!t.questions || t.questions.length === 0}
+                style={{
+                  ...card,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  cursor: t.questions && t.questions.length ? "pointer" : "not-allowed",
+                  opacity: t.questions && t.questions.length ? 1 : 0.5,
+                  textAlign: "left",
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700 }}>{t.name}</div>
+                  <div style={{ fontSize: 12.5, color: "#8A8A80" }}>
+                    {(t.questions || []).length} question{(t.questions || []).length === 1 ? "" : "s"}
+                  </div>
+                </div>
+                <ArrowRight size={18} color="#8A8A80" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {view === "student-quiz" && (
+        <div style={{ maxWidth: 640, margin: "0 auto", padding: "36px 24px" }}>
+          {!submitted && (
+            <div style={{ marginBottom: 28 }}>
+              <label style={{ display: "block", fontSize: 12.5, fontFamily: "'IBM Plex Mono', monospace", color: "#8A8A80", marginBottom: 6 }}>
+                NAME
+              </label>
+              <input value={studentName} onChange={(e) => setStudentName(e.target.value)} placeholder="Type your name" style={textInput} />
+            </div>
+          )}
+
+          {!submitted &&
+            activeQuizQuestions.map((q, qi) => (
+              <div key={q.id} style={{ ...card, marginBottom: 14 }}>
+                <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
+                  <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: "#2B4C7E", fontSize: 15 }}>Q{qi + 1}</span>
+                  <span style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4 }}>{q.text}</span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingLeft: 32 }}>
+                  {q.options.map((opt, oi) => (
+                    <div key={oi} onClick={() => selectAnswer(q.id, oi)} style={{ display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
+                      <Bubble letter={LETTERS[oi]} filled={answers[q.id] === oi} onClick={() => selectAnswer(q.id, oi)} />
+                      <span style={{ fontSize: 15 }}>{opt}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+
+          {!submitted && (
+            <button
+              onClick={handleSubmit}
+              disabled={Object.keys(answers).length === 0}
+              style={{ ...primaryBtn, width: "100%", padding: "16px", fontSize: 16, opacity: Object.keys(answers).length === 0 ? 0.5 : 1, cursor: Object.keys(answers).length === 0 ? "not-allowed" : "pointer" }}
+            >
+              Turn in answers
+            </button>
+          )}
+
+          {submitted && (
+            <div style={{ textAlign: "center", padding: "40px 0" }}>
+              <div
+                style={{
+                  display: "inline-block",
+                  border: "4px solid #B3432B",
+                  borderRadius: 12,
+                  padding: "18px 36px",
+                  transform: "rotate(-4deg)",
+                  color: "#B3432B",
+                  fontFamily: "'IBM Plex Mono', monospace",
+                  fontWeight: 700,
+                  fontSize: 40,
+                  marginBottom: 24,
+                }}
+              >
+                {score}/{activeQuizQuestions.length}
+              </div>
+              <p style={{ color: "#6B6B63", marginBottom: 28 }}>Nice work, {studentName.trim() || "there"}. Here's how each answer landed:</p>
+
+              {saveError && <p style={{ color: "#B3432B", fontSize: 13, marginBottom: 20 }}>Your score is shown above, but it couldn't be saved for your teacher — try submitting again.</p>}
+
+              <div style={{ textAlign: "left" }}>
+                {activeQuizQuestions.map((q, qi) => (
+                  <div key={q.id} style={{ ...card, marginBottom: 12 }}>
+                    <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: "#2B4C7E" }}>Q{qi + 1}</span>
+                      <span style={{ fontWeight: 600 }}>{q.text}</span>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingLeft: 32 }}>
+                      {q.options.map((opt, oi) => {
+                        let correctness;
+                        if (oi === q.correctIndex) correctness = answers[q.id] === oi ? "correct" : "missed";
+                        else if (answers[q.id] === oi) correctness = "incorrect";
+                        return (
+                          <div key={oi} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                            <Bubble letter={LETTERS[oi]} filled={answers[q.id] === oi} disabled correctness={correctness} />
+                            <span style={{ fontSize: 14.5 }}>{opt}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <button onClick={resetQuiz} style={{ ...ghostBtn, marginTop: 8, display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <RotateCcw size={16} /> Take another quiz
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === "teacher-dash" && editingQuestions && (
+        <div style={{ maxWidth: 760, margin: "0 auto", padding: "36px 24px" }}>
+          <h2 style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 20, marginBottom: 4 }}>
+            Your results
+          </h2>
+          <p style={{ color: "#8A8A80", fontSize: 13, marginBottom: 16 }}>
+            {results.filter((r) => r.teacherId === currentTeacherId).length} submission(s) on your quiz
+          </p>
+          <div style={{ ...card, overflow: "hidden", padding: 0, marginBottom: 40 }}>
+            {results.filter((r) => r.teacherId === currentTeacherId).length === 0 ? (
+              <div style={{ padding: 20, color: "#8A8A80", fontSize: 14 }}>No submissions yet.</div>
+            ) : (
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr style={{ borderBottom: "1.5px solid #D8D4C8" }}>
+                    <th style={{ textAlign: "left", padding: "10px 16px", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace" }}>STUDENT</th>
+                    <th style={{ textAlign: "left", padding: "10px 16px", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace" }}>SCORE</th>
+                    <th style={{ textAlign: "left", padding: "10px 16px", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace" }}>SUBMITTED</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {results
+                    .filter((r) => r.teacherId === currentTeacherId)
+                    .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+                    .map((r) => (
+                      <tr key={r.id} style={{ borderBottom: "1px solid #EDEAE1" }}>
+                        <td style={{ padding: "10px 16px", fontSize: 14, fontWeight: 600 }}>{r.studentName}</td>
+                        <td style={{ padding: "10px 16px", fontSize: 14, fontFamily: "'IBM Plex Mono', monospace" }}>{r.score}/{r.total}</td>
+                        <td style={{ padding: "10px 16px", fontSize: 13, color: "#8A8A80" }}>{new Date(r.timestamp).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+            <h2 style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 20, margin: 0 }}>Your questions</h2>
+            <button onClick={saveOwnQuestions} disabled={savingQuestions} style={{ ...primaryBtn, display: "flex", alignItems: "center", gap: 6, padding: "9px 16px", fontSize: 13 }}>
+              <Check size={15} /> {savingQuestions ? "Saving…" : "Save quiz"}
+            </button>
+          </div>
+          <p style={{ color: "#8A8A80", fontSize: 13, marginBottom: 16 }}>Click a letter to mark the correct answer. Only you can edit these.</p>
+
+          {editingQuestions.map((q, qi) => (
+            <div key={q.id} style={{ ...card, marginBottom: 14 }}>
+              <div style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 12 }}>
+                <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: "#2B4C7E", paddingTop: 8 }}>Q{qi + 1}</span>
+                <input
+                  value={q.text}
+                  onChange={(e) => updateQuestionText(qi, e.target.value)}
+                  placeholder="Question text"
+                  style={{ flex: 1, padding: "8px 12px", fontSize: 15, fontWeight: 600, border: "1.5px solid #D8D4C8", borderRadius: 6, fontFamily: "'Inter', sans-serif", boxSizing: "border-box" }}
+                />
+                <button onClick={() => removeQuestion(qi)} style={{ background: "transparent", border: "none", cursor: "pointer", padding: 8 }} aria-label="Remove question">
+                  <Trash2 size={17} color="#B3432B" />
+                </button>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingLeft: 32 }}>
+                {q.options.map((opt, oi) => (
+                  <div key={oi} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <Bubble letter={LETTERS[oi]} filled={q.correctIndex === oi} onClick={() => setCorrectIndex(qi, oi)} />
+                    <input
+                      value={opt}
+                      onChange={(e) => updateOptionText(qi, oi, e.target.value)}
+                      placeholder={`Option ${LETTERS[oi]}`}
+                      style={{ flex: 1, padding: "7px 10px", fontSize: 14, border: "1.5px solid #D8D4C8", borderRadius: 6, fontFamily: "'Inter', sans-serif", boxSizing: "border-box" }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          <button onClick={addQuestion} style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 18px", background: "transparent", border: "2px dashed #B7B2A2", borderRadius: 10, color: "#6B6B63", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 600, fontSize: 13.5, cursor: "pointer", width: "100%", justifyContent: "center" }}>
+            <Plus size={16} /> Add question
+          </button>
+        </div>
+      )}
+
+      {view === "admin-dash" && (
+        <div style={{ maxWidth: 720, margin: "0 auto", padding: "36px 24px" }}>
+          <h2 style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 20, marginBottom: 16 }}>Teacher accounts</h2>
+
+          <div style={{ ...card, marginBottom: 24 }}>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <input value={newTeacherName} onChange={(e) => setNewTeacherName(e.target.value)} placeholder="Teacher name" style={{ ...textInput, flex: "1 1 180px", width: "auto" }} />
+              <input value={newTeacherPass} onChange={(e) => setNewTeacherPass(e.target.value)} placeholder="Passcode" style={{ ...textInput, flex: "1 1 140px", width: "auto" }} />
+              <button onClick={addTeacher} style={{ ...primaryBtn, display: "flex", alignItems: "center", gap: 6 }}>
+                <Plus size={15} /> Add
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 32 }}>
+            {teachers.length === 0 && <div style={{ color: "#8A8A80", fontSize: 14 }}>No teachers added yet.</div>}
+            {teachers.map((t) => (
+              <div key={t.id} style={{ ...card, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div>
+                  <div style={{ fontWeight: 700 }}>{t.name}</div>
+                  <div style={{ fontSize: 12.5, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace" }}>
+                    passcode: {t.passcode} · {(t.questions || []).length} question(s)
+                  </div>
+                </div>
+                <button onClick={() => removeTeacher(t.id)} style={{ background: "transparent", border: "none", cursor: "pointer" }} aria-label="Remove teacher">
+                  <Trash2 size={18} color="#B3432B" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <h2 style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 20, marginBottom: 16 }}>All results</h2>
+          <div style={{ ...card, overflow: "hidden", padding: 0, marginBottom: 32 }}>
+            {results.length === 0 ? (
+              <div style={{ padding: 20, color: "#8A8A80", fontSize: 14 }}>No submissions yet.</div>
+            ) : (
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr style={{ borderBottom: "1.5px solid #D8D4C8" }}>
+                    <th style={{ textAlign: "left", padding: "10px 16px", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace" }}>STUDENT</th>
+                    <th style={{ textAlign: "left", padding: "10px 16px", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace" }}>TEACHER</th>
+                    <th style={{ textAlign: "left", padding: "10px 16px", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace" }}>SCORE</th>
+                    <th style={{ textAlign: "left", padding: "10px 16px", fontSize: 12, color: "#8A8A80", fontFamily: "'IBM Plex Mono', monospace" }}>SUBMITTED</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...results]
+                    .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+                    .map((r) => (
+                      <tr key={r.id} style={{ borderBottom: "1px solid #EDEAE1" }}>
+                        <td style={{ padding: "10px 16px", fontSize: 14, fontWeight: 600 }}>{r.studentName}</td>
+                        <td style={{ padding: "10px 16px", fontSize: 13, color: "#8A8A80" }}>{r.teacherName}</td>
+                        <td style={{ padding: "10px 16px", fontSize: 14, fontFamily: "'IBM Plex Mono', monospace" }}>{r.score}/{r.total}</td>
+                        <td style={{ padding: "10px 16px", fontSize: 13, color: "#8A8A80" }}>{new Date(r.timestamp).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <h2 style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 20, marginBottom: 16 }}>Change admin passcode</h2>
+          <div style={{ ...card, display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <input value={newAdminPass} onChange={(e) => setNewAdminPass(e.target.value)} placeholder="New admin passcode" style={{ ...textInput, flex: "1 1 200px", width: "auto" }} />
+            <button onClick={updateAdminPasscode} style={ghostBtn}>Update</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
